@@ -2,6 +2,11 @@
 
 A small Mac app that shows what's using space on your Apple Vision Pro, and removes apps over Wi-Fi.
 
+<p align="center">
+  <img src="docs/screenshot.jpg" width="560" alt="Headroom showing free space, a storage bar, and a list of apps sorted by size with one selected for removal">
+  <br><em>Shown with sample data</em>
+</p>
+
 > [!WARNING]
 > **No warranty. Use at your own risk.**
 > Headroom permanently deletes apps and everything they have stored on the headset, including saved games.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import Foundation
+import AppKit
 
 /// A pretend headset, for trying the app without touching a real one.
 public final class DemoBackend: HeadsetBackend, @unchecked Sendable {
@@ -44,7 +44,42 @@ public final class DemoBackend: HeadsetBackend, @unchecked Sendable {
         try await Task.sleep(for: delay)
         lock.withLock { installed.removeAll { $0.0.id == id } }
     }
-    public func icon(for id: String, on headset: Headset) async throws -> Data { throw HeadroomError("No icon") }
+    public func icon(for id: String, on headset: Headset) async throws -> Data {
+        let (symbol, color) = Self.icons[id] ?? ("app.fill", .systemGray)
+        return try await MainActor.run { try Self.draw(symbol, color) }
+    }
+
+    private static let icons: [String: (String, NSColor)] = [
+        "dev.example.canyon": ("mountain.2.fill", .systemOrange),
+        "dev.example.escape": ("key.fill", .systemRed),
+        "dev.example.golf": ("figure.golf", .systemGreen),
+        "dev.example.puzzle": ("puzzlepiece.fill", .systemPurple),
+        "com.example.puzzle": ("puzzlepiece.fill", .systemIndigo),
+        "com.example.studio": ("paintbrush.pointed.fill", .systemPink),
+        "com.example.dungeon": ("dice.fill", .systemBrown),
+        "com.example.video": ("film.fill", .systemBlue),
+        "com.example.build": ("hammer.fill", .systemGray),
+        "com.apple.Numbers": ("tablecells.fill", .systemGreen),
+        "com.apple.mobilenotes": ("note.text", .systemYellow),
+    ]
+
+    @MainActor private static func draw(_ symbol: String, _ color: NSColor) throws -> Data {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                  .withSymbolConfiguration(.init(pointSize: 100, weight: .medium)
+                      .applying(.init(paletteColors: [.white]))) else { throw HeadroomError("No icon") }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        let square = NSRect(x: 0, y: 0, width: 256, height: 256)
+        NSGradient(starting: color.blended(withFraction: 0.35, of: .black) ?? color, ending: color)?.draw(in: square, angle: 90)
+        glyph.draw(in: NSRect(x: 128 - glyph.size.width / 2, y: 128 - glyph.size.height / 2,
+                              width: glyph.size.width, height: glyph.size.height))
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw HeadroomError("No icon") }
+        return png
+    }
     public func readSizes(of ids: [String], on headset: Headset,
                           onEvent: @escaping @Sendable (SizeEvent) -> Void) async throws {
         try await Task.sleep(for: delay)
