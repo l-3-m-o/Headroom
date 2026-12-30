@@ -29,9 +29,21 @@ It can't install App Store apps, or offload an app while keeping its data.
   (**Window > Devices and Simulators**)
 - Both on the same Wi-Fi, with the headset awake
 
+## Download it
+
+For Macs with Apple silicon (M1 or later):
+
+1. Download the zip from the [latest release](https://github.com/l-3-m-o/Headroom/releases/latest), unzip it, and move
+   Headroom to your Applications folder.
+2. Open Headroom. macOS will block it, because it isn't signed with an Apple developer certificate or checked by Apple.
+   Close the message.
+3. Go to **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to Headroom.
+
+You only need to do this once per version. If you'd rather not bypass that check, build it yourself instead.
+
 ## Build it
 
-There is no ready-made download. Build it from source:
+To build it from source:
 
 ```bash
 ./build.sh
