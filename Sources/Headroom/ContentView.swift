@@ -143,9 +143,16 @@ struct StorageHeader: View {
                 }
             }
             if let storage = store.storage {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Text(storage.free.bytes).font(.system(size: 34, weight: .semibold, design: .rounded))
                     Text("free of \(storage.total.bytes)").font(.title3).foregroundStyle(.secondary)
+                    Spacer()
+                    if let battery = store.battery {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            BatteryLabel(battery: battery, checked: store.batteryChecked,
+                                         left: store.minutesToFull(at: context.date).map(Self.duration))
+                        }
+                    }
                 }
                 GeometryReader { geo in
                     HStack(spacing: 2) {
@@ -176,10 +183,62 @@ struct StorageHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private static func duration(_ minutes: Int) -> String {
+        Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+
     private var segments: [(name: String, bytes: Int64, color: Color)] {
         store.kinds.map { ($0.rawValue, store.size(of: $0), $0.color) }.filter { $0.1 > 0 }
             + [("Other", store.otherUsed, Color.gray)]
     }
+}
+
+struct BatteryLabel: View {
+    let battery: Battery
+    let checked: Date?
+    let left: String?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if !details.isEmpty {
+                VStack(alignment: .trailing, spacing: 1) {
+                    ForEach(details, id: \.self) { Text($0) }
+                }
+                .font(.callout).foregroundStyle(.secondary).monospacedDigit().padding(.trailing, 4)
+            }
+            Image(systemName: symbol).foregroundStyle(color)
+            Text("\(battery.level)%").monospacedDigit()
+        }
+        .font(.title3).fixedSize()
+        .help("Vision Pro battery" + (battery.charging ? ", charging" : "")
+              + (checked.map { ". Checked at \($0.formatted(date: .omitted, time: .shortened))." } ?? ".")
+              + (battery.watts == nil ? "" : " The first figure is the power going into the battery.")
+              + (battery.chargerWatts == nil ? "" : " The charger figure is what it's supplying at most, which a cable or port can limit.")
+              + (left == nil ? "" : " The time left is an estimate from the charging speed at that moment."))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Vision Pro battery \(battery.level) percent" + (battery.charging ? ", charging" : "")
+                            + (battery.watts.map { " at \(Int($0.rounded())) watts" } ?? "")
+                            + (battery.chargerWatts.map { " from a charger supplying up to \($0) watts" } ?? "")
+                            + (left.map { ", about \($0) until full" } ?? ""))
+    }
+
+    private var details: [String] {
+        let speed = [battery.watts.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) W" },
+                     battery.chargerWatts.map { "\($0) W charger" }].compactMap { $0 }.joined(separator: " · ")
+        return [speed.isEmpty ? nil : speed, left.map { "\($0) until full" }].compactMap { $0 }
+    }
+
+    private var symbol: String {
+        if battery.charging { return "battery.100percent.bolt" }
+        return switch battery.level {
+        case ..<13: "battery.0percent"
+        case ..<38: "battery.25percent"
+        case ..<63: "battery.50percent"
+        case ..<88: "battery.75percent"
+        default: "battery.100percent"
+        }
+    }
+    private var color: Color { battery.charging ? .green : battery.level <= 20 ? .red : .secondary }
 }
 
 struct NoticeBar: View {

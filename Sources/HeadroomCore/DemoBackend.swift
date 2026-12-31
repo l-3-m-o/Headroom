@@ -85,6 +85,7 @@ public final class DemoBackend: HeadsetBackend, @unchecked Sendable {
         try await Task.sleep(for: delay)
         let now = snapshot()
         onEvent(.storage(Storage(total: total, free: total - system - now.reduce(0) { $0 + $1.1.total })))
+        onEvent(.battery(Battery(level: 76, charging: true, current: 1270, voltage: 11_940, capacity: 2910, charger: 18_000)))
         for (app, size) in now where ids.contains(app.id) { onEvent(.size(id: app.id, size)) }
         onEvent(.done(complete: true))
     }

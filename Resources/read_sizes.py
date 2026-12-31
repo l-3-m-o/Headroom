@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Reads free space and app sizes from a headset. Read-only.
+"""Reads free space, battery level and app sizes from a headset. Read-only.
 
 stdin:  {"udid": "...", "ids": ["bundle.id", ...]}   (no ids = free space only)
-stdout: one JSON object per line: storage / size / done
+stdout: one JSON object per line: storage / battery / size / done
 """
 import asyncio
 import json
@@ -16,6 +16,7 @@ sys.modules["requests"] = types.ModuleType("requests")
 
 from pymobiledevice3.remote import native_tunnel
 from pymobiledevice3.services.afc import AfcService
+from pymobiledevice3.services.diagnostics import DiagnosticsService
 from pymobiledevice3.services.installation_proxy import InstallationProxyService
 
 DEADLINE = 100
@@ -24,6 +25,21 @@ WORKERS = 4
 
 def emit(**event):
     print(json.dumps(event), flush=True)
+
+
+async def charging_speed(rsd):
+    """Charging current (mA), voltage (mV), full capacity (mAh) and the charger's power (mW), or nothing if the headset doesn't say."""
+    try:
+        async with DiagnosticsService(rsd) as diagnostics:
+            power = await asyncio.wait_for(diagnostics.ioregistry(ioclass="IOPMPowerSource"), 5)
+        speed = {"current": int(power["Amperage"]), "voltage": int(power["Voltage"]),
+                 "capacity": int(power["AppleRawMaxCapacity"])}
+        adapter = power.get("AdapterDetails") or {}
+        if adapter.get("Current") and adapter.get("AdapterVoltage"):
+            speed["charger"] = int(adapter["Current"]) * int(adapter["AdapterVoltage"]) // 1000
+        return speed
+    except Exception:
+        return {}
 
 
 async def attempt(udid, state):
@@ -36,6 +52,19 @@ async def attempt(udid, state):
                 info = await asyncio.wait_for(afc.get_device_info(), 10)
             emit(event="storage", total=int(info["FSTotalBytes"]), free=int(info["FSFreeBytes"]))
             state["storage"] = True
+
+        if not state["battery"]:
+            # Nice to have: never let this spoil the size readings.
+            try:
+                info = await asyncio.wait_for(rsd.get_value("com.apple.mobile.battery"), 5)
+                battery = {"level": int(info["BatteryCurrentCapacity"]),
+                           "charging": bool(info.get("BatteryIsCharging"))}
+                if battery["charging"]:
+                    battery.update(await charging_speed(rsd))
+                emit(event="battery", **battery)
+                state["battery"] = True
+            except Exception:
+                pass
 
         queue = list(state["left"])
 
@@ -69,7 +98,7 @@ async def attempt(udid, state):
 
 async def main():
     request = json.load(sys.stdin)
-    state = {"storage": False, "left": list(request["ids"])}
+    state = {"storage": False, "battery": False, "left": list(request["ids"])}
     error = None
     started = time.monotonic()
     while time.monotonic() - started < DEADLINE:

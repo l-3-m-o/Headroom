@@ -11,6 +11,7 @@ final class FakeBackend: HeadsetBackend, @unchecked Sendable {
     var uninstalled: [String] = []
     var active = 0, overlapped = false
     var completeSizes = true
+    var battery: Battery? = Battery(level: 80, charging: false)
     var sizeReaderInstalled = true
 
     init(_ apps: [InstalledApp]) { installed = apps }
@@ -42,6 +43,7 @@ final class FakeBackend: HeadsetBackend, @unchecked Sendable {
     func readSizes(of ids: [String], on headset: Headset, onEvent: @escaping @Sendable (SizeEvent) -> Void) async throws {
         try await use {
             onEvent(.storage(Storage(total: 1000, free: 100 + Int64(uninstalled.count))))
+            if let battery { onEvent(.battery(battery)) }
             for (i, id) in ids.enumerated() { onEvent(.size(id: id, AppSize(app: Int64(i + 1), data: 0))) }
             onEvent(.done(complete: completeSizes))
         }
@@ -145,6 +147,53 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.visibleApps.map(\.id), ["com.b"])
     }
 
+    func testBatteryUpdatesWithEveryCheck() async {
+        let b = FakeBackend(sample), s = make(b)
+        await s.refresh()
+        XCTAssertEqual(s.battery?.level, 80)
+        b.battery = Battery(level: 60, charging: true)
+        await s.remove([sample[0]])
+        XCTAssertEqual(s.battery, Battery(level: 60, charging: true))
+        b.battery = nil  // an old level must not pass for a new one
+        await s.refresh()
+        XCTAssertNil(s.battery)
+        XCTAssertNil(s.notice)
+    }
+
+    func testTimeLeftCountsDown() async {
+        let b = FakeBackend(sample), s = make(b)
+        b.battery = Battery(level: 50, charging: true, current: 1000, capacity: 2000)  // 72 minutes
+        await s.refresh()
+        let checked = s.batteryChecked!
+        XCTAssertEqual(s.minutesToFull(at: checked), 75)
+        XCTAssertEqual(s.minutesToFull(at: checked + 30 * 60), 45)
+        XCTAssertNil(s.minutesToFull(at: checked + 80 * 60))
+    }
+
+    func testWatts() {
+        XCTAssertEqual(Battery(level: 60, charging: true, current: 1270, voltage: 11_940).watts!, 15.16, accuracy: 0.01)
+        XCTAssertNil(Battery(level: 60, charging: false, current: 1270, voltage: 11_940).watts)
+        XCTAssertNil(Battery(level: 60, charging: true, current: 1270).watts)
+        XCTAssertEqual(Parse.sizeEvent(#"{"event":"battery","level":59,"charging":true,"current":1,"voltage":2,"capacity":3,"charger":4}"#),
+                       .battery(Battery(level: 59, charging: true, current: 1, voltage: 2, capacity: 3, charger: 4)))
+        XCTAssertEqual(Battery(level: 60, charging: true, charger: 18_000).chargerWatts, 18)
+        XCTAssertNil(Battery(level: 60, charging: false, charger: 18_000).chargerWatts)
+        XCTAssertNil(Battery(level: 60, charging: true).chargerWatts)
+    }
+
+    func testTimeToFull() {
+        func minutes(_ level: Int, _ charging: Bool = true, _ current: Int? = 1000) -> Double? {
+            Battery(level: level, charging: charging, current: current, capacity: 2000).timeToFull.map { ($0 / 60).rounded() }
+        }
+        XCTAssertEqual(minutes(50), 72)   // 30% steady + 20% slower
+        XCTAssertEqual(minutes(90), 18)
+        XCTAssertNil(minutes(100))
+        XCTAssertNil(minutes(50, false))
+        XCTAssertNil(minutes(50, true, nil))
+        XCTAssertNil(minutes(50, true, 0))
+        XCTAssertNil(minutes(50, true, -900))
+    }
+
     func testSizesAreRememberedAndPartialReadsAreFlagged() async {
         let dir = folder(), b = FakeBackend(sample)
         await make(b, dir).refresh()
@@ -183,6 +232,8 @@ final class ParseTests: XCTestCase {
         XCTAssertEqual(Parse.sizeEvent(#"{"event":"storage","total":10,"free":3}"#), .storage(Storage(total: 10, free: 3)))
         XCTAssertEqual(Parse.sizeEvent(#"{"event":"size","id":"a","app":1,"data":2}"#), .size(id: "a", AppSize(app: 1, data: 2)))
         XCTAssertEqual(Parse.sizeEvent(#"{"event":"done","complete":false,"error":"x"}"#), .done(complete: false))
+        XCTAssertEqual(Parse.sizeEvent(#"{"event":"battery","level":59,"charging":true}"#), .battery(Battery(level: 59, charging: true)))
+        XCTAssertNil(Parse.sizeEvent(#"{"event":"battery","level":400}"#))
         XCTAssertNil(Parse.sizeEvent("a stray warning"))
     }
 

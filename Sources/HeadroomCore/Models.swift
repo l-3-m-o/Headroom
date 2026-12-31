@@ -48,8 +48,44 @@ public struct Storage: Codable, Hashable, Sendable {
     public init(total: Int64, free: Int64) { self.total = total; self.free = free }
 }
 
+public struct Battery: Hashable, Sendable {
+    public let level: Int  // percent
+    public let charging: Bool
+    public let current: Int?   // mA going into the battery
+    public let voltage: Int?   // mV
+    public let capacity: Int?  // mAh when full
+    public let charger: Int?   // mW it has agreed to supply
+    public init(level: Int, charging: Bool, current: Int? = nil, voltage: Int? = nil, capacity: Int? = nil,
+                charger: Int? = nil) {
+        self.level = level; self.charging = charging; self.current = current
+        self.voltage = voltage; self.capacity = capacity; self.charger = charger
+    }
+
+    /// Power going into the battery. The charger supplies more, as the headset uses some itself.
+    public var watts: Double? {
+        guard charging, let current, let voltage, current > 0, voltage > 0 else { return nil }
+        return Double(current) * Double(voltage) / 1_000_000
+    }
+
+    /// What the charger, cable and headset agreed on, which can be less than the charger's rating.
+    public var chargerWatts: Int? {
+        guard charging, let charger, charger > 0 else { return nil }
+        return Int((Double(charger) / 1000).rounded())
+    }
+
+    /// A rough guess: the headset reports its charging speed, not a finish time.
+    /// Batteries charge more slowly near full, so everything above 80% is assumed to take half as long again.
+    public var timeToFull: TimeInterval? {
+        guard charging, level < 100, let current, let capacity, current >= 100, capacity > 0 else { return nil }
+        let slow = Double(100 - max(level, 80)), steady = Double(max(80 - level, 0))
+        let hours = (steady + slow * 1.5) / 100 * Double(capacity) / Double(current)
+        return hours <= 12 ? hours * 3600 : nil
+    }
+}
+
 public enum SizeEvent: Equatable, Sendable {
     case storage(Storage)
+    case battery(Battery)
     case size(id: String, AppSize)
     case done(complete: Bool)
 }
@@ -87,7 +123,7 @@ public enum Parse {
     }
     private struct Line: Decodable {
         let event: String
-        let total: Int64?, free: Int64?, id: String?, app: Int64?, data: Int64?, complete: Bool?
+        let total: Int64?, free: Int64?, id: String?, app: Int64?, data: Int64?, complete: Bool?, level: Int?, charging: Bool?, current: Int?, voltage: Int?, capacity: Int?, charger: Int?
     }
 
     public static func headsets(_ json: Data) throws -> [Headset] {
@@ -114,6 +150,10 @@ public enum Parse {
         case "storage":
             guard let total = l.total, let free = l.free else { return nil }
             return .storage(Storage(total: total, free: free))
+        case "battery":
+            guard let level = l.level, (0...100).contains(level) else { return nil }
+            return .battery(Battery(level: level, charging: l.charging ?? false, current: l.current,
+                                    voltage: l.voltage, capacity: l.capacity, charger: l.charger))
         case "size":
             guard let id = l.id, let app = l.app, let data = l.data else { return nil }
             return .size(id: id, AppSize(app: app, data: data))

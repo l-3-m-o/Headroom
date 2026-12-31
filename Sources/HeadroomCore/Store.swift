@@ -38,6 +38,15 @@ public final class Store {
     public private(set) var allApps: [InstalledApp] = []
     public private(set) var sizes: [String: AppSize] = [:]
     public private(set) var storage: Storage?
+    /// Cleared if the latest check couldn't read it, so an old level never passes for a new one.
+    public private(set) var battery: Battery?
+    public private(set) var batteryChecked: Date?
+    /// Estimated minutes until full, rounded up to five. Counts down from the last check without contacting the headset.
+    public func minutesToFull(at now: Date) -> Int? {
+        guard let batteryChecked, let wait = battery?.timeToFull else { return nil }
+        let left = wait - max(0, now.timeIntervalSince(batteryChecked))
+        return left > 0 ? Int((left / 300).rounded(.up)) * 5 : nil
+    }
     public private(set) var icons: [String: URL] = [:]
     public private(set) var sizeReaderInstalled: Bool
     public var notice: Notice?
@@ -101,7 +110,11 @@ public final class Store {
         guard !isBusy else { return }
         notice = nil
         phase = .connecting
-        defer { phase = .idle }
+        let started = Date.now
+        defer {
+            if let checked = batteryChecked, checked < started { battery = nil; batteryChecked = nil }
+            phase = .idle
+        }
         iconTask?.cancel()
         do {
             let found = try await exclusive { try await self.retrying { try await self.backend.headsets() } }
@@ -120,7 +133,7 @@ public final class Store {
 
     public func choose(_ id: String) async {
         guard !isBusy, id != headset?.id, let next = headsets.first(where: { $0.id == id }) else { return }
-        headset = next; allApps = []; selection = []; icons = [:]
+        headset = next; battery = nil; batteryChecked = nil; allApps = []; selection = []; icons = [:]
         loadCache(for: next)
         await refresh()
     }
@@ -194,12 +207,14 @@ public final class Store {
 
     private func measure(_ ids: [String], on headset: Headset) async {
         phase = .measuring
+        let started = Date.now
         let (events, feed) = AsyncStream.makeStream(of: SizeEvent.self)
         let consumer = Task { @MainActor in
             var complete = false
             for await event in events {
                 switch event {
                 case .storage(let s): storage = s
+                case .battery(let b): battery = b; batteryChecked = .now
                 case .size(let id, let size): sizes[id] = size
                 case .done(let c): complete = c
                 }
@@ -208,7 +223,9 @@ public final class Store {
         }
         try? await exclusive { try await self.backend.readSizes(of: ids, on: headset) { feed.yield($0) } }
         feed.finish()
-        if await !consumer.value {
+        let complete = await consumer.value
+        if let checked = batteryChecked, checked < started { battery = nil; batteryChecked = nil }
+        if !complete {
             notice = Notice(text: "Some sizes couldn't be updated. Refresh to try again.", isError: true)
         }
         saveCache()

@@ -3,7 +3,7 @@
 A small Mac app that shows what's using space on your Apple Vision Pro, and removes apps over Wi-Fi.
 
 <p align="center">
-  <img src="docs/screenshot.jpg" width="560" alt="Headroom showing free space, a storage bar, and a list of apps sorted by size with one selected for removal">
+  <img src="docs/screenshot.jpg" width="560" alt="Headroom showing free space, battery level and charging speed, a storage bar, and a list of apps sorted by size with one selected for removal">
   <br><em>Shown with sample data</em>
 </p>
 
@@ -17,6 +17,8 @@ A small Mac app that shows what's using space on your Apple Vision Pro, and remo
 
 - Shows free space, and how it's split between Developer apps (installed from a Mac, such as with Xcode), App Store
   apps and Apple's own apps
+- Shows the headset's battery level and, while it's charging, the charging speed, the charger's power and roughly how
+  long until it's full
 - Lists apps by size, with search and filters, and flags apps installed twice
 - Removes the apps you choose, after asking you to confirm
 
@@ -61,7 +63,7 @@ Run the tests with `swift test`.
 
 Listing apps, icons and removal use Apple's `devicectl`, which comes with Xcode.
 
-Sizes and free space use [pymobiledevice3](https://github.com/doronz88/pymobiledevice3), an unofficial open-source
+Sizes, free space and battery details use [pymobiledevice3](https://github.com/doronz88/pymobiledevice3), an unofficial open-source
 tool. When you click **Set Up**, Headroom downloads it and the few packages it needs from PyPI. Versions are pinned and
 every file is checked against a known hash.
 
@@ -71,7 +73,9 @@ Delete that folder to reset it. Headroom has no analytics and doesn't send your 
 ## Known limits
 
 - Tested on one Apple Vision Pro, running visionOS 27.3.1, with Xcode 27.3. Other versions may not work.
-- Size readings rely on unofficial methods, and a visionOS or macOS update could break them.
+- Size and battery readings rely on unofficial methods, and a visionOS or macOS update could break them.
+- The charging time left is a rough estimate. It can be too short, especially with a fast charger, because charging
+  slows down as the battery fills.
 - Reading sizes briefly interrupts Xcode's own connection to the headset. It recovers by itself, usually within a minute.
 
 ## Disclaimer
